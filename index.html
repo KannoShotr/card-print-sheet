@@ -65,7 +65,7 @@ label.upload input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .summary b { color: var(--fg); }
 
 ul.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-ul.cards li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
+ul.cards li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
 ul.cards img { width: 44px; height: 61px; object-fit: cover; border-radius: 3px; display: block; background: var(--line); }
 .cname { min-width: 0; font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { display: inline-block; font-size: .7rem; padding: 0 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); margin-right: 6px; vertical-align: 1px; }
@@ -73,6 +73,9 @@ ul.cards img { width: 44px; height: 61px; object-fit: cover; border-radius: 3px;
 .stepper button { width: 38px; height: 38px; border: 0; background: transparent; font-size: 1.1rem; }
 .stepper button:active { background: var(--accent-soft); }
 .stepper output { min-width: 2.2em; text-align: center; font-family: var(--font-num); }
+.rot { display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 40px; min-width: 52px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: .8rem; white-space: nowrap; }
+.rot .ic { font-size: 1.1rem; line-height: 1; }
+.rot[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
 .del { border: 0; background: transparent; color: var(--danger); width: 36px; height: 38px; font-size: 1.1rem; }
 .empty { color: var(--muted); font-size: .9rem; margin: 0; }
 
@@ -198,8 +201,26 @@ canvas#pv { width: 100%; max-width: 100%; aspect-ratio: 210 / 297; display: bloc
   }
   [["SAMPLE A", 150, 3], ["SAMPLE B", 200, 3], ["SAMPLE C", 20, 3]].forEach(([n, h, cnt]) => {
     const src = makeSample(n, h);
-    st.items.push({ id: nextId++, name: n, src, thumb: thumbOf(src), count: cnt, sample: true });
+    st.items.push(newItem(n, src, cnt, true));
   });
+
+  // 左に90°回転したキャンバスを作る
+  function rotateLeft(src) {
+    const c = document.createElement("canvas"); c.width = src.height; c.height = src.width;
+    const g = c.getContext("2d"); g.translate(0, src.width); g.rotate(-Math.PI / 2); g.drawImage(src, 0, 0);
+    return c;
+  }
+  function setRotated(it, on) {
+    if (it.rotated === on) return;
+    it.rotated = on;
+    if (on) { it.rotSrc = it.rotSrc || rotateLeft(it.orig); it.rotThumb = it.rotThumb || thumbOf(it.rotSrc); }
+    it.src = on ? it.rotSrc : it.orig;
+    it.thumb = on ? it.rotThumb : it.origThumb;
+  }
+  function newItem(name, src, count, sample) {
+    const thumb = thumbOf(src);
+    return { id: nextId++, name, src, orig: src, thumb, origThumb: thumb, rotated: false, count, sample };
+  }
 
   function thumbOf(src) {
     const c = document.createElement("canvas"); c.width = 88; c.height = 122;
@@ -230,7 +251,7 @@ canvas#pv { width: 100%; max-width: 100%; aspect-ratio: 210 / 297; display: bloc
     for (const f of files) {
       try {
         const src = await loadFile(f);
-        st.items.push({ id: nextId++, name: f.name.replace(/\.[^.]+$/, ""), src, thumb: thumbOf(src), count: 1, sample: false });
+        st.items.push(newItem(f.name.replace(/\.[^.]+$/, ""), src, 1, false));
       } catch (e) { failed++; }
       renderList(); renderPreview();
     }
@@ -314,6 +335,13 @@ canvas#pv { width: 100%; max-width: 100%; aspect-ratio: 210 / 297; display: bloc
       const name = document.createElement("div"); name.className = "cname";
       if (it.sample) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "見本"; name.append(b); }
       name.append(document.createTextNode(it.name)); name.title = it.name;
+      const rot = document.createElement("button"); rot.type = "button"; rot.className = "rot";
+      rot.setAttribute("aria-pressed", String(it.rotated));
+      rot.setAttribute("aria-label", `${it.name} を左に90°回転`);
+      rot.title = it.rotated ? "もう一度押すと元の向きに戻ります" : "左に90°回転";
+      const ic = document.createElement("span"); ic.className = "ic"; ic.textContent = "↺"; ic.setAttribute("aria-hidden", "true");
+      rot.append(ic, "90°");
+      rot.onclick = () => { setRotated(it, !it.rotated); renderList(); renderPreview(); };
       const stp = document.createElement("div"); stp.className = "stepper";
       const minus = document.createElement("button"); minus.type = "button"; minus.textContent = "−"; minus.setAttribute("aria-label", `${it.name} を1枚減らす`);
       const out = document.createElement("output"); out.textContent = it.count;
@@ -324,7 +352,7 @@ canvas#pv { width: 100%; max-width: 100%; aspect-ratio: 210 / 297; display: bloc
       stp.append(minus, out, plus);
       const del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "✕"; del.setAttribute("aria-label", `${it.name} を削除`);
       del.onclick = () => { st.items = st.items.filter((x) => x !== it); renderList(); renderPreview(); };
-      li.append(img, name, stp, del); ul.append(li);
+      li.append(img, name, rot, stp, del); ul.append(li);
     }
     const total = sequence().length;
     const sum = $("summary"); sum.textContent = "";
@@ -381,14 +409,15 @@ canvas#pv { width: 100%; max-width: 100%; aspect-ratio: 210 / 297; display: bloc
       const pxW = Math.round(L.cw * PX_PER_MM), pxH = Math.round(L.ch * PX_PER_MM);
       const cache = new Map();
       const imgFor = (it) => {
-        if (!cache.has(it.id)) {
+        const key = it.id + (it.rotated ? "r" : "");
+        if (!cache.has(key)) {
           const c = document.createElement("canvas"); c.width = pxW; c.height = pxH;
           const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
           g.fillStyle = "#fff"; g.fillRect(0, 0, pxW, pxH);
           drawFit(g, it.src, 0, 0, pxW, pxH, st.fit);
-          cache.set(it.id, c.toDataURL("image/jpeg", 0.92));
+          cache.set(key, c.toDataURL("image/jpeg", 0.92));
         }
-        return cache.get(it.id);
+        return cache.get(key);
       };
       const pages = Math.ceil(seq.length / PER);
       for (let p = 0; p < pages; p++) {
@@ -396,7 +425,7 @@ canvas#pv { width: 100%; max-width: 100%; aspect-ratio: 210 / 297; display: bloc
         if (L.g > 0) { doc.setFillColor(...GRAY); doc.rect(L.x0, L.y0, L.W, L.H, "F"); }
         seq.slice(p * PER, p * PER + PER).forEach((it, i) => {
           const c = i % COLS, r = Math.floor(i / COLS);
-          doc.addImage(imgFor(it), "JPEG", L.cx(c), L.cy(r), L.cw, L.ch, "card" + it.id, "FAST");
+          doc.addImage(imgFor(it), "JPEG", L.cx(c), L.cy(r), L.cw, L.ch, "card" + it.id + (it.rotated ? "r" : ""), "FAST");
         });
         doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.1);
         cropMarks(L, (x1, y1, x2, y2) => doc.line(x1, y1, x2, y2));
